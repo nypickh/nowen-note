@@ -279,12 +279,19 @@ export function getCodeSchemaVersion(): number {
  * Cloudflare Durable Object 运行时：注入由 ctx.storage.sql 驱动的兼容数据库，
  * 并执行与 getDb() 相同的基线和迁移。之后 getDb() 直接返回该实例。
  */
-export function attachRuntimeDatabase(runtimeDb: Database.Database): Database.Database {
-  initSchema(runtimeDb);
-  runMigrations(runtimeDb);
-  ensureNormalizedSearchFts(runtimeDb);
+export function attachRuntimeDatabase(
+  runtimeDb: Database.Database,
+  options?: { skipBootstrap?: boolean },
+): Database.Database {
+  if (!options?.skipBootstrap) {
+    initSchema(runtimeDb);
+    runMigrations(runtimeDb);
+    ensureNormalizedSearchFts(runtimeDb);
+  }
   db = runtimeDb;
-  for (const hook of runtimeAttachHooks) hook();
+  if (!options?.skipBootstrap) {
+    for (const hook of runtimeAttachHooks) hook();
+  }
   return runtimeDb;
 }
 

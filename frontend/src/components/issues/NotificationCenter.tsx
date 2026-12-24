@@ -11,6 +11,8 @@ import { realtime } from "@/lib/realtime";
 import { NOTIFICATIONS_CHANGED_EVENT, OPEN_NOTIFICATIONS_EVENT } from "@/lib/workspaceIssueNavigation";
 import type { NotificationListResponse, WorkspaceNotification } from "@/types/workspaceIssues";
 
+const isCloudflareLite = import.meta.env.VITE_NOWEN_CLOUDFLARE === "1";
+const FOCUS_REFRESH_THROTTLE_MS = 5 * 60 * 1000;
 const buttonClass = "rounded-xl border border-app-border/85 bg-app-surface/80 px-3 py-1.5 text-xs font-medium text-tx-primary shadow-xs transition-all hover:border-indigo-400/40 hover:bg-app-hover active:scale-[0.98] disabled:opacity-50 aria-pressed:border-indigo-500/45 aria-pressed:bg-indigo-500/12 aria-pressed:text-indigo-600 dark:aria-pressed:text-indigo-300";
 
 export default function NotificationCenter({ onUnreadChange, onOpenIssue, onOpenComment }: {
@@ -66,19 +68,27 @@ export default function NotificationCenter({ onUnreadChange, onOpenIssue, onOpen
       onUnreadChange(0);
       setRevision((value) => value + 1);
     };
+    let lastFocusLoadAt = Date.now();
+    const onFocus = () => {
+      if (isCloudflareLite && Date.now() - lastFocusLoadAt < FOCUS_REFRESH_THROTTLE_MS) return;
+      lastFocusLoadAt = Date.now();
+      void load(true);
+    };
     void load();
-    const timer = window.setInterval(() => { if (!document.hidden) void load(false); }, 45000);
+    const timer = isCloudflareLite
+      ? undefined
+      : window.setInterval(() => { if (!document.hidden) void load(false); }, 45000);
     const unsubscribeRealtime = realtime.on("notification:created", () => { void load(true); });
-    window.addEventListener("focus", load);
+    window.addEventListener("focus", onFocus);
     window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, load);
     window.addEventListener(SERVER_URL_CHANGED_EVENT, serverChanged);
     window.addEventListener("nowen:token-changed", serverChanged);
     window.addEventListener("nowen:workspace-changed", load);
     return () => {
       epoch.current += 1;
-      clearInterval(timer);
+      if (timer !== undefined) clearInterval(timer);
       unsubscribeRealtime();
-      window.removeEventListener("focus", load);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, load);
       window.removeEventListener(SERVER_URL_CHANGED_EVENT, serverChanged);
       window.removeEventListener("nowen:token-changed", serverChanged);

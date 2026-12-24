@@ -36,7 +36,7 @@ import taskTemplatesRouter from "../routes/task-templates";
 import habitsRouter from "../routes/habits";
 import diaryRouter, { handleDownloadDiaryImage } from "../routes/diary";
 import { verifyLoginToken, getCachedAuthUser, setCachedAuthUser } from "../lib/auth-security";
-import { attachRuntimeDatabase, getDb } from "../db/schema";
+import { attachRuntimeDatabase, getCodeSchemaVersion, getDb } from "../db/schema";
 import { seedDatabase } from "../db/seed";
 import { initAuditTables } from "../services/audit";
 import { initWebhookTables } from "../services/webhook";
@@ -199,14 +199,27 @@ export function fetchApp(app: Hono, request: Request): Response | Promise<Respon
   return app.fetch(new Request(request));
 }
 
+/** 计算当前 Worker 代码版本与 Schema 版本对应的启动戳记，避免每次冷唤醒重复跑 DDL/全表扫描。 */
+export function getWorkerBootStamp(appVersion: string): string {
+  return `${appVersion}:schema-${getCodeSchemaVersion()}:cf-boot-v1`;
+}
+
 /** 对应 index.ts 的启动序列：挂载 DO 数据库、播种、建立审计和 Webhook 表。 */
-export function bootWorkerRuntime(storage: DoStorageLike): Hono {
-  attachRuntimeDatabase(new DoDatabase(storage, { afterWrite: db => drainSearchProjection(db as never) }) as never);
-  seedDatabase();
-  applyInitialAdminPassword();
-  initWebhookTables();
-  initAuditTables();
-  initApiTokensTable(getDb());
+export function bootWorkerRuntime(
+  storage: DoStorageLike,
+  options?: { skipBootstrap?: boolean },
+): Hono {
+  const runtimeDb = new DoDatabase(storage, { afterWrite: db => drainSearchProjection(db as never) });
+  if (options?.skipBootstrap) {
+    attachRuntimeDatabase(runtimeDb as never, { skipBootstrap: true });
+  } else {
+    attachRuntimeDatabase(runtimeDb as never);
+    seedDatabase();
+    applyInitialAdminPassword();
+    initWebhookTables();
+    initAuditTables();
+    initApiTokensTable(getDb());
+  }
   return createWorkerApp();
 }
 

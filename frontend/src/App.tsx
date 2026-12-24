@@ -1752,6 +1752,8 @@ function AuthGate() {
     if (!isAuthenticated || isMobileLocalMode()) return;
     let cancelled = false;
     let timer: number | undefined;
+    let retryDelayMs = 60_000;
+    let nextRetryAt = 0;
 
     const schedule = () => {
       if (cancelled) return;
@@ -1769,6 +1771,8 @@ function AuthGate() {
       try {
         const token = await refreshAccessToken(baseUrl);
         if (!token) return;
+        retryDelayMs = 60_000;
+        nextRetryAt = 0;
         schedule();
       } catch (error: any) {
         if (cancelled || getOfflineQueueStorageKey() !== renewalScope) return;
@@ -1784,7 +1788,12 @@ function AuthGate() {
           }
           return;
         }
-        if (!cancelled) timer = window.setTimeout(renew, 60_000);
+        const delay = retryDelayMs;
+        retryDelayMs = Math.min(retryDelayMs * 2, 600_000);
+        nextRetryAt = Date.now() + delay;
+        if (!cancelled && document.visibilityState === "visible") {
+          timer = window.setTimeout(renew, delay);
+        }
       }
     };
 
@@ -1792,8 +1801,17 @@ function AuthGate() {
       if (document.visibilityState !== "visible") return;
       const token = getAccessToken();
       const expiresAt = token ? getTokenExpiresAt(token) : null;
-      if (!expiresAt || expiresAt - Date.now() <= 60_000) void renew();
-      else schedule();
+      if (!expiresAt || expiresAt - Date.now() <= 60_000) {
+        const remaining = nextRetryAt - Date.now();
+        if (remaining > 0) {
+          if (timer) window.clearTimeout(timer);
+          timer = window.setTimeout(renew, remaining);
+        } else {
+          void renew();
+        }
+      } else {
+        schedule();
+      }
     };
 
     schedule();

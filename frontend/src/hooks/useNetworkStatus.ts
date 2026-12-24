@@ -24,7 +24,8 @@ import { getBaseUrl } from "@/lib/api";
 import { getQueueLength, subscribe } from "@/lib/offlineQueue";
 import { syncNow } from "@/lib/syncEngine";
 
-const PROBE_INTERVAL = 30_000;
+const IS_CLOUDFLARE_LITE = import.meta.env.VITE_NOWEN_CLOUDFLARE === "1";
+const PROBE_INTERVAL = IS_CLOUDFLARE_LITE ? 300_000 : 30_000;
 const PROBE_TIMEOUT = 3_000;
 const RECOVERY_SIGNAL_DURATION = 5_000;
 
@@ -237,6 +238,7 @@ export function useNetworkStatus({ signalRecovery = true }: UseNetworkStatusOpti
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     const interval = setInterval(() => {
+      if (IS_CLOUDFLARE_LITE && document.hidden) return;
       void confirmReachability();
     }, PROBE_INTERVAL);
 

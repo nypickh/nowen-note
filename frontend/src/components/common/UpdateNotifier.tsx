@@ -85,6 +85,7 @@ function detectClientBuildId(): string | null {
 
 const CLIENT_BUILD_ID: string | null = detectClientBuildId();
 
+const IS_CLOUDFLARE_LITE = import.meta.env.VITE_NOWEN_CLOUDFLARE === "1";
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const DISMISS_KEY = "nowen-update-dismissed-version";
 
@@ -192,6 +193,9 @@ export default function UpdateNotifier() {
 
   useEffect(() => {
     const initial = setTimeout(check, 3000);
+    if (IS_CLOUDFLARE_LITE) {
+      return () => clearTimeout(initial);
+    }
     timerRef.current = setInterval(check, POLL_INTERVAL_MS);
 
     const onVisibility = () => {

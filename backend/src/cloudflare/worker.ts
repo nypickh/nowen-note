@@ -46,8 +46,13 @@ export class NowenDO extends DurableObject<Env> {
       processEnv.ADMIN_PASSWORD = env.ADMIN_PASSWORD;
       await import("./preload");
       setRuntimeAttachmentStorage(createDurableAttachmentStorage(env.ATTACHMENTS));
-      const { bootWorkerRuntime, fetchApp } = await import("./app");
-      const app = bootWorkerRuntime(ctx.storage);
+      const { bootWorkerRuntime, fetchApp, getWorkerBootStamp } = await import("./app");
+      const bootStamp = getWorkerBootStamp(__NOWEN_WORKER_VERSION__);
+      const initialized = ctx.storage.kv.get<string>("boot_schema_stamp") === bootStamp;
+      const app = bootWorkerRuntime(ctx.storage, { skipBootstrap: initialized });
+      if (!initialized) {
+        ctx.storage.kv.put("boot_schema_stamp", bootStamp);
+      }
       this.app = { fetch: request => fetchApp(app, request) };
     });
   }
@@ -62,6 +67,15 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/ws") {
       return Response.json({ code: "REALTIME_UNAVAILABLE" }, { status: 501 });
+    }
+    if (pathname === "/api/health" && (request.method === "GET" || request.method === "HEAD")) {
+      if (request.method === "HEAD") {
+        return new Response(null, { status: 200, headers: { "cache-control": "no-store" } });
+      }
+      return Response.json(
+        { status: "ok", service: "nowen-note", version: __NOWEN_WORKER_VERSION__ },
+        { headers: { "cache-control": "no-store" } },
+      );
     }
     if (pathname.startsWith("/api/")) {
       return env.NOWEN.get(env.NOWEN.idFromName("main")).fetch(request);
